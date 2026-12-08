@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VisionGate Pro — Dual-Camera Face Attendance & Owner Control Suite</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        obsidian: '#090D16',
+                        panel: '#111827',
+                        surface: '#161F32',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @keyframes scanSweep {
+            0%, 100% { top: 10%; opacity: 0.35; }
+            50% { top: 88%; opacity: 0.95; }
+        }
+        .animate-sweep {
+            animation: scanSweep 2.6s ease-in-out infinite;
+        }
+        @keyframes reticlePulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.025); }
+        }
+        .animate-reticle {
+            animation: reticlePulse 2.4s ease-in-out infinite;
+        }
+        .cctv-grid {
+            background-image:
+                linear-gradient(to right, rgba(6, 182, 212, 0.08) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(6, 182, 212, 0.08) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        .cctv-scanlines {
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0, 0, 0, 0.14),
+                rgba(0, 0, 0, 0.14) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #090D16; }
+        ::-webkit-scrollbar-thumb { background: #1E293B; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #334155; }
+    </style>
+</head>
+<body class="bg-obsidian text-slate-100 font-sans min-h-screen flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
+
+    <!-- Toast Notification Container (Never uses alert()) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- ===================================================================== -->
+    <!-- OWNER MASTER PASSWORD LOCK SCREEN OVERLAY                             -->
+    <!-- ===================================================================== -->
+    <div id="owner-lock-screen" class="fixed inset-0 z-50 bg-obsidian/95 backdrop-blur-xl flex items-center justify-center p-4">
+        <div class="max-w-md w-full bg-panel border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+            <!-- Security Header Banner -->
+            <div class="bg-gradient-to-r from-slate-900 via-surface to-slate-900 border-b border-slate-800 px-6 py-5 text-center">
+                <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 mx-auto flex items-center justify-center shadow-lg shadow-cyan-500/25 mb-3">
+                    <i class="fa-solid fa-shield-halved text-white text-2xl"></i>
+                </div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 font-mono text-[11px] font-semibold mb-2">
+                    <i class="fa-solid fa-lock text-[10px]"></i>
+                    <span>OWNER RESTRICTED ACCESS</span>
+                </div>
+                <h1 class="text-xl font-bold text-white tracking-tight">VisionGate <span class="text-cyan-400">Pro</span></h1>
+                <p class="text-xs text-slate-400 mt-1">Dual-Camera Biometric Attendance & CCTV Control Suite</p>
+            </div>
+
+            <!-- Password Authentication Form -->
+            <form onsubmit="handleOwnerLogin(event)" class="p-6 space-y-4">
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="owner-login-password" class="text-xs font-semibold uppercase tracking-wider text-slate-300">Owner Master Password</label>
+                        <button type="button" onclick="fillDemoPassword()" class="text-[11px] font-mono text-cyan-400 hover:text-cyan-300 underline decoration-dotted">
+                            Fill Demo Password (admin123)
+                        </button>
+                    </div>
+                    <div class="relative">
+                        <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500">
+                            <i class="fa-solid fa-key text-sm"></i>
+                        </span>
+                        <input
+                            type="password"
+                            id="owner-login-password"
+                            required
+                            autocomplete="current-password"
+                            placeholder="Enter owner password..."
+                            class="w-full pl-10 pr-12 py-3 bg-obsidian border border-slate-700 rounded-xl text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition"
+                        >
+                        <!-- See / Not See Password Toggle Button -->
+                        <button
+                            type="button"
+                            onclick="togglePasswordVisibility('owner-login-password', 'eye-icon-login')"
+                            title="Show or Hide Password"
+                            aria-label="Toggle password visibility"
+                            class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800/80 transition"
+                        >
+                            <i id="eye-icon-login" class="fa-solid fa-eye text-sm"></i>
+                        </button>
+                    </div>
+                    <p id="login-error-msg" class="hidden text-xs text-rose-400 mt-2 flex items-center gap-1.5">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                        <span>Invalid Owner Password. Access Denied.</span>
+                    </p>
+                </div>
+
+                <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold text-sm shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-unlock-keyhole"></i>
+                    <span>Unlock Owner Control Suite</span>
+                </button>
+
+                <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+                    <span><i class="fa-solid fa-video text-cyan-400/70 mr-1"></i> 2 CCTV Scanners Ready</span>
+                    <span><i class="fa-solid fa-vault text-emerald-400/70 mr-1"></i> Encrypted Worker Vaults</span>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN OWNER APPLICATION SHELL (VISIBLE ONLY AFTER PASSWORD UNLOCK)     -->
+    <!-- ===================================================================== -->
+    <div id="app-shell" class="hidden flex-1 flex flex-col">
+
+        <!-- Top Navigation & Owner Control Header -->
+        <header class="bg-panel/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-40">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between py-3 gap-3">
+                    <!-- Brand & Security Status -->
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                                <i class="fa-solid fa-camera-security text-white text-lg"></i>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">VisionGate <span class="text-cyan-400">Pro</span></h1>
+                                    <span class="text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                        <i class="fa-solid fa-shield-check"></i> OWNER UNLOCKED
+                                    </span>
+                                </div>
+                                <p class="text-[11px] text-slate-400 font-mono">Dual-Scanner Biometric & Special-Code Vault System</p>
+                            </div>
+                        </div>
+
+                        <!-- Mobile Lock Button -->
+                        <button onclick="lockOwnerConsole()" class="lg:hidden px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5">
+                            <i class="fa-solid fa-lock"></i>
+                            <span>Lock</span>
+                        </button>
+                    </div>
+
+                    <!-- Primary Navigation Tabs -->
+                    <nav class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0" aria-label="Owner Navigation">
+                        <button onclick="switchTab('scanners')" id="nav-tab-scanners" class="nav-tab flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
+                            <i class="fa-solid fa-video"></i>
+                            <span>Dual Live Scanners</span>
+                        </button>
+                        <button onclick="switchTab('vaults')" id="nav-tab-vaults" class="nav-tab flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 border border-transparent">
+                            <i class="fa-solid fa-vault"></i>
+                            <span>Worker Special Code Vaults</span>
+                            <span id="badge-worker-count" class="font-mono text-[11px] bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded-md">6</span>
+                        </button>
+                        <button onclick="switchTab('cameras')" id="nav-tab-cameras" class="nav-tab flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 border border-transparent">
+                            <i class="fa-solid fa-network-wired"></i>
+                            <span>CCTV & Security Cameras</span>
+                        </button>
+                        <button onclick="switchTab('security')" id="nav-tab-security" class="nav-tab flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 border border-transparent">
+                            <i class="fa-solid fa-user-shield"></i>
+                            <span>Owner Security</span>
+                        </button>
+                    </nav>
+
+                    <!-- Live System Clock & Lock Console Trigger -->
+                    <div class="hidden lg:flex items-center gap-3">
+                        <div class="text-right font-mono">
+                            <div id="live-clock" class="text-sm font-bold text-cyan-300">--:--:--</div>
+                            <div id="live-date" class="text-[11px] text-slate-400">---</div>
+                        </div>
+                        <button onclick="lockOwnerConsole()" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 text-xs font-semibold transition flex items-center gap-2 shadow-sm">
+                            <i class="fa-solid fa-lock"></i>
+                            <span>Lock System</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Workspace Content -->
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+            <!-- ============================================================= -->
+            <!-- TAB 1: DUAL LIVE SCANNING DEVICES TERMINAL                    -->
+            <!-- ============================================================= -->
+            <section id="view-scanners" class="tab-section space-y-6">
+
+                <!-- Top Owner Quick-Summary Strip -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div class="bg-panel border border-slate-800 rounded-2xl p-4">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                            <span>Enrolled Workers</span>
+                            <i class="fa-solid fa-id-badge text-cyan-400"></i>
+                        </div>
+                        <div id="stat-total-workers" class="text-2xl font-bold font-mono text-white mt-1.5">0</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">Unique Special Code Vaults</div>
+                    </div>
+                    <div class="bg-panel border border-slate-800 rounded-2xl p-4">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                            <span>Currently Logged In</span>
+                            <i class="fa-solid fa-user-clock text-emerald-400"></i>
+                        </div>
+                        <div id="stat-active-sessions" class="text-2xl font-bold font-mono text-emerald-400 mt-1.5">0</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">On-site active shifts</div>
+                    </div>
+                    <div class="bg-panel border border-slate-800 rounded-2xl p-4">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                            <span>Completed Sessions</span>
+                            <i class="fa-solid fa-check-double text-blue-400"></i>
+                        </div>
+                        <div id="stat-completed-sessions" class="text-2xl font-bold font-mono text-blue-400 mt-1.5">0</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">Logged in & out with duration</div>
+                    </div>
+                    <div class="bg-panel border border-slate-800 rounded-2xl p-4">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                            <span>Active CCTV Scanners</span>
+                            <i class="fa-solid fa-video text-amber-400"></i>
+                        </div>
+                        <div class="text-2xl font-bold font-mono text-amber-300 mt-1.5">2 / 2</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">Dual-channel face recognition</div>
+                    </div>
+                </div>
+
+                <!-- DUAL SCANNING DEVICES GRID (SIDE-BY-SIDE CAMERAS 1 & 2) -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- SCANNER DEVICE 1 CARD -->
+                    <div id="scanner-card-1" class="bg-panel border border-slate-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+                        <!-- Camera Header: Editable Name + Role Selector -->
+                        <div class="p-4 bg-surface border-b border-slate-800 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0 flex-1">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
+                                    <span class="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">SCANNER 01</span>
+                                    <input
+                                        type="text"
+                                        id="cam1-name-input"
+                                        onchange="updateCameraName(1, this.value)"
+                                        class="bg-obsidian/80 border border-slate-700 hover:border-slate-600 focus:border-cyan-500 rounded-lg px-2.5 py-1 text-sm font-bold text-white w-full focus:outline-none"
+                                        title="Click to rename Scanner 1"
+                                    >
+                                </div>
+                                <button onclick="toggleSlotWebcam(1)" id="cam1-webcam-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-xs font-medium shrink-0 flex items-center gap-1.5 transition" title="Toggle Live USB/Webcam Stream">
+                                    <i class="fa-solid fa-camera"></i>
+                                    <span class="hidden sm:inline">Webcam</span>
+                                </button>
+                            </div>
+
+                            <!-- Camera Role Mode Selector (Login Only / Logout Only / Both) & Connected Source -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                <div>
+                                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Camera Scanning Mode</label>
+                                    <select id="cam1-role-select" onchange="updateCameraRole(1, this.value)" class="w-full px-3 py-1.5 rounded-lg bg-obsidian border border-slate-700 text-xs font-semibold text-emerald-300 focus:outline-none focus:border-cyan-500">
+                                        <option value="LOGIN">Login Only (Entry Gate)</option>
+                                        <option value="LOGOUT">Logout Only (Exit Gate)</option>
+                                        <option value="BOTH">Both (Smart Entry & Exit)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Connected CCTV / Feed Source</label>
+                                    <select id="cam1-source-select" onchange="assignSourceToSlot(1, this.value)" class="w-full px-3 py-1.5 rounded-lg bg-obsidian border border-slate-700 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500">
+                                        <!-- Populated dynamically from CCTV inventory -->
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Camera Viewport -->
+                        <div class="relative aspect-video bg-obsidian cctv-grid overflow-hidden flex items-center justify-center select-none">
+                            <video id="cam1-video" autoplay playsinline muted class="hidden w-full h-full object-cover transform -scale-x-100"></video>
+                            <div class="cctv-scanlines absolute inset-0 pointer-events-none"></div>
+
+                            <!-- Simulated CCTV Viewport Content -->
+                            <div id="cam1-sim-display" class="relative z-10 flex flex-col items-center justify-center text-center p-4">
+                                <div class="w-16 h-16 rounded-2xl bg-slate-900/90 border border-cyan-500/30 flex items-center justify-center mb-2">
+                                    <i class="fa-solid fa-video text-2xl text-cyan-400/80"></i>
+                                </div>
+                                <div id="cam1-stream-url-badge" class="font-mono text-[11px] text-slate-300 bg-slate-900/90 px-2.5 py-1 rounded-md border border-slate-800 max-w-xs truncate">
+                                    rtsp://192.168.1.101:554/ch1
+                                </div>
+                                <span class="text-[11px] text-slate-500 mt-1">1080p • 30 FPS • IR Night Vision Auto</span>
+                            </div>
+
+                            <!-- Biometric Face Detection Reticle -->
+                            <div id="cam1-reticle" class="pointer-events-none absolute w-44 h-48 border-2 border-cyan-400/50 rounded-2xl animate-reticle flex flex-col justify-between p-2 transition-colors duration-300 z-20">
+                                <div class="flex justify-between">
+                                    <span class="w-3 h-3 border-t-2 border-l-2 border-cyan-400"></span>
+                                    <span class="w-3 h-3 border-t-2 border-r-2 border-cyan-400"></span>
+                                </div>
+                                <div class="absolute left-1 right-1 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent animate-sweep"></div>
+                                <div id="cam1-hud-banner" class="bg-obsidian/85 border border-slate-700/80 rounded px-2 py-0.5 text-center font-mono text-[10px] text-cyan-300 font-semibold truncate">
+                                    SCANNING ENTRY ZONE...
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="w-3 h-3 border-b-2 border-l-2 border-cyan-400"></span>
+                                    <span class="w-3 h-3 border-b-2 border-r-2 border-cyan-400"></span>
+                                </div>
+                            </div>
+
+                            <!-- Top-Left Role Badge Overlay -->
+                            <div class="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-obsidian/85 backdrop-blur-sm border border-slate-800 rounded-lg px-2.5 py-1 font-mono text-[10px]">
+                                <span class="text-slate-400">MODE:</span>
+                                <span id="cam1-hud-mode" class="text-emerald-400 font-bold">LOGIN ONLY</span>
+                            </div>
+                            <!-- Top-Right Live OSD Timestamp -->
+                            <div id="cam1-osd-time" class="absolute top-3 right-3 z-20 bg-obsidian/85 border border-slate-800 rounded-lg px-2 py-1 font-mono text-[10px] text-slate-300">
+                                REC • LIVE
+                            </div>
+                        </div>
+
+                        <!-- Instant Face Scan Trigger Bar for Camera 1 -->
+                        <div class="p-3.5 bg-surface border-t border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <select id="cam1-worker-sim-select" class="flex-1 px-3 py-2 rounded-xl bg-obsidian border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+                                <!-- Populated dynamically -->
+                            </select>
+                            <button onclick="simulateCameraScan(1)" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold text-xs shadow-md shadow-cyan-500/20 flex items-center justify-center gap-1.5 transition shrink-0">
+                                <i class="fa-solid fa-face-viewfinder"></i>
+                                <span>Scan Face on Cam 1</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- SCANNER DEVICE 2 CARD -->
+                    <div id="scanner-card-2" class="bg-panel border border-slate-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+                        <!-- Camera Header: Editable Name + Role Selector -->
+                        <div class="p-4 bg-surface border-b border-slate-800 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0 flex-1">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+                                    <span class="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 shrink-0">SCANNER 02</span>
+                                    <input
+                                        type="text"
+                                        id="cam2-name-input"
+                                        onchange="updateCameraName(2, this.value)"
+                                        class="bg-obsidian/80 border border-slate-700 hover:border-slate-600 focus:border-cyan-500 rounded-lg px-2.5 py-1 text-sm font-bold text-white w-full focus:outline-none"
+                                        title="Click to rename Scanner 2"
+                                    >
+                                </div>
+                                <button onclick="toggleSlotWebcam(2)" id="cam2-webcam-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-xs font-medium shrink-0 flex items-center gap-1.5 transition" title="Toggle Live USB/Webcam Stream">
+                                    <i class="fa-solid fa-camera"></i>
+                                    <span class="hidden sm:inline">Webcam</span>
+                                </button>
+                            </div>
+
+                            <!-- Camera Role Mode Selector (Login Only / Logout Only / Both) & Connected Source -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                <div>
+                                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Camera Scanning Mode</label>
+                                    <select id="cam2-role-select" onchange="updateCameraRole(2, this.value)" class="w-full px-3 py-1.5 rounded-lg bg-obsidian border border-slate-700 text-xs font-semibold text-amber-300 focus:outline-none focus:border-cyan-500">
+                                        <option value="LOGIN">Login Only (Entry Gate)</option>
+                                        <option value="LOGOUT" selected>Logout Only (Exit Gate)</option>
+                                        <option value="BOTH">Both (Smart Entry & Exit)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Connected CCTV / Feed Source</label>
+                                    <select id="cam2-source-select" onchange="assignSourceToSlot(2, this.value)" class="w-full px-3 py-1.5 rounded-lg bg-obsidian border border-slate-700 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500">
+                                        <!-- Populated dynamically from CCTV inventory -->
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Camera Viewport -->
+                        <div class="relative aspect-video bg-obsidian cctv-grid overflow-hidden flex items-center justify-center select-none">
+                            <video id="cam2-video" autoplay playsinline muted class="hidden w-full h-full object-cover transform -scale-x-100"></video>
+                            <div class="cctv-scanlines absolute inset-0 pointer-events-none"></div>
+
+                            <!-- Simulated CCTV Viewport Content -->
+                            <div id="cam2-sim-display" class="relative z-10 flex flex-col items-center justify-center text-center p-4">
+                                <div class="w-16 h-16 rounded-2xl bg-slate-900/90 border border-purple-500/30 flex items-center justify-center mb-2">
+                                    <i class="fa-solid fa-video text-2xl text-purple-400/80"></i>
+                                </div>
+                                <div id="cam2-stream-url-badge" class="font-mono text-[11px] text-slate-300 bg-slate-900/90 px-2.5 py-1 rounded-md border border-slate-800 max-w-xs truncate">
+                                    rtsp://192.168.1.102:554/ch2
+                                </div>
+                                <span class="text-[11px] text-slate-500 mt-1">1080p • 30 FPS • Exit Turnstile Optics</span>
+                            </div>
+
+                            <!-- Biometric Face Detection Reticle -->
+                            <div id="cam2-reticle" class="pointer-events-none absolute w-44 h-48 border-2 border-purple-400/50 rounded-2xl animate-reticle flex flex-col justify-between p-2 transition-colors duration-300 z-20">
+                                <div class="flex justify-between">
+                                    <span class="w-3 h-3 border-t-2 border-l-2 border-purple-400"></span>
+                                    <span class="w-3 h-3 border-t-2 border-r-2 border-purple-400"></span>
+                                </div>
+                                <div class="absolute left-1 right-1 h-0.5 bg-gradient-to-r from-transparent via-purple-400 to-transparent animate-sweep"></div>
+                                <div id="cam2-hud-banner" class="bg-obsidian/85 border border-slate-700/80 rounded px-2 py-0.5 text-center font-mono text-[10px] text-purple-300 font-semibold truncate">
+                                    SCANNING EXIT ZONE...
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="w-3 h-3 border-b-2 border-l-2 border-purple-400"></span>
+                                    <span class="w-3 h-3 border-b-2 border-r-2 border-purple-400"></span>
+                                </div>
+                            </div>
+
+                            <!-- Top-Left Role Badge Overlay -->
+                            <div class="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-obsidian/85 backdrop-blur-sm border border-slate-800 rounded-lg px-2.5 py-1 font-mono text-[10px]">
+                                <span class="text-slate-400">MODE:</span>
+                                <span id="cam2-hud-mode" class="text-amber-400 font-bold">LOGOUT ONLY</span>
+                            </div>
+                            <!-- Top-Right Live OSD Timestamp -->
+                            <div id="cam2-osd-time" class="absolute top-3 right-3 z-20 bg-obsidian/85 border border-slate-800 rounded-lg px-2 py-1 font-mono text-[10px] text-slate-300">
+                                REC • LIVE
+                            </div>
+                        </div>
+
+                        <!-- Instant Face Scan Trigger Bar for Camera 2 -->
+                        <div class="p-3.5 bg-surface border-t border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <select id="cam2-worker-sim-select" class="flex-1 px-3 py-2 rounded-xl bg-obsidian border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+                                <!-- Populated dynamically -->
+                            </select>
+                            <button onclick="simulateCameraScan(2)" class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-semibold text-xs shadow-md shadow-purple-500/20 flex items-center justify-center gap-1.5 transition shrink-0">
+                                <i class="fa-solid fa-face-viewfinder"></i>
+                                <span>Scan Face on Cam 2</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Dual-Camera Event Feed & Duration Calculation Table -->
+                <div class="bg-panel border border-slate-800 rounded-2xl p-5 shadow-xl">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                        <div>
+                            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-stopwatch text-cyan-400"></i>
+                                <span>Live Biometric Punch & Logged-In Duration Feed</span>
+                            </h2>
+                            <p class="text-xs text-slate-400 mt-0.5">Real-time entry/exit timestamps and automatic duration calculations saved to each worker's Special Code vault.</p>
+                        </div>
+                        <button onclick="exportAllWorkersCSV()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 self-start sm:self-auto transition">
+                            <i class="fa-solid fa-file-csv"></i>
+                            <span>Export All Vaults CSV</span>
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-xl border border-slate-800">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-surface text-slate-400 text-[11px] uppercase font-semibold border-b border-slate-800">
+                                    <th class="py-3 px-4">Special Code</th>
+                                    <th class="py-3 px-4">Worker</th>
+                                    <th class="py-3 px-4">Login Time & Camera</th>
+                                    <th class="py-3 px-4">Logout Time & Camera</th>
+                                    <th class="py-3 px-4">Logged-In Duration</th>
+                                    <th class="py-3 px-4">Session Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="live-sessions-tbody" class="divide-y divide-slate-800/80 text-xs sm:text-sm">
+                                <!-- Populated via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- TAB 2: WORKER SPECIAL CODE VAULTS (ISOLATED DATA STORAGE)     -->
+            <!-- ============================================================= -->
+            <section id="view-vaults" class="tab-section hidden space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                    <!-- Left Column: Worker Special Code Directory & Enrollment (5 cols) -->
+                    <div class="lg:col-span-5 bg-panel border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col gap-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-base font-bold text-white">Worker Special Code Vaults</h2>
+                                <p class="text-xs text-slate-400">Each worker's attendance is stored separately under their unique code.</p>
+                            </div>
+                            <button onclick="openNewWorkerModal()" class="px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 transition">
+                                <i class="fa-solid fa-user-plus"></i>
+                                <span>New Worker</span>
+                            </button>
+                        </div>
+
+                        <!-- Search by Special Code or Name -->
+                        <div class="relative">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+                            <input
+                                type="text"
+                                id="vault-search-input"
+                                oninput="renderWorkerVaultList()"
+                                placeholder="Lookup by Special Code (e.g. WRK-8841) or Name..."
+                                class="w-full pl-9 pr-4 py-2.5 bg-obsidian border border-slate-700 rounded-xl text-xs sm:text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                            >
+                        </div>
+
+                        <!-- List of Isolated Worker Vault Cards -->
+                        <div id="worker-vault-list" class="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- Right Column: Selected Worker's Dedicated Attendance Ledger (7 cols) -->
+                    <div class="lg:col-span-7 bg-panel border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+                        <div id="selected-vault-detail">
+                            <!-- Populated dynamically when a worker vault is selected -->
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- TAB 3: CCTV & SECURITY SYSTEM CAMERA INTEGRATION              -->
+            <!-- ============================================================= -->
+            <section id="view-cameras" class="tab-section hidden space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                    <!-- Left Form: Connect New Security System Camera (5 cols) -->
+                    <div class="lg:col-span-5 bg-panel border border-slate-800 rounded-2xl p-5 shadow-xl">
+                        <div class="flex items-center gap-2.5 mb-1">
+                            <div class="w-8 h-8 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center">
+                                <i class="fa-solid fa-plug-circle-plus"></i>
+                            </div>
+                            <h2 class="text-base font-bold text-white">Connect Security System Camera</h2>
+                        </div>
+                        <p class="text-xs text-slate-400 mb-4">Link an existing CCTV NVR channel, RTSP/ONVIF IP camera, or USB optical sensor to the biometric scanner.</p>
+
+                        <form onsubmit="addSecurityCamera(event)" class="space-y-3.5">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300 mb-1">Camera Custom Name *</label>
+                                <input type="text" id="new-cam-name" required placeholder="e.g. Warehouse Gate B CCTV" class="w-full px-3.5 py-2 bg-obsidian border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-cyan-500">
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Protocol / Type</label>
+                                    <select id="new-cam-protocol" class="w-full px-3 py-2 bg-obsidian border border-slate-700 rounded-xl text-xs sm:text-sm text-white focus:outline-none focus:border-cyan-500">
+                                        <option value="RTSP / ONVIF">RTSP / ONVIF IP Cam</option>
+                                        <option value="DVR / NVR Channel">Hikvision / Dahua NVR</option>
+                                        <option value="USB / Local Webcam">USB / Local Webcam</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">NVR Channel / Port</label>
+                                    <input type="text" id="new-cam-channel" placeholder="CH-03 / Port 554" value="CH-03 / 554" class="w-full px-3 py-2 bg-obsidian border border-slate-700 rounded-xl text-xs sm:text-sm font-mono text-white focus:outline-none focus:border-cyan-500">
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300 mb-1">Stream URL / IP Address *</label>
+                                <input type="text" id="new-cam-url" required placeholder="rtsp://192.168.1.108:554/Streaming/Channels/301" class="w-full px-3.5 py-2 bg-obsidian border border-slate-700 rounded-xl text-xs font-mono text-cyan-300 focus:outline-none focus:border-cyan-500">
+                            </div>
+
+                            <!-- Camera Authentication Credentials with Show/Hide Password Toggle -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Camera Username</label>
+                                    <input type="text" id="new-cam-user" placeholder="admin" value="admin" class="w-full px-3 py-2 bg-obsidian border border-slate-700 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-cyan-500">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Stream Password</label>
+                                    <div class="relative">
+                                        <input type="password" id="new-cam-pass" placeholder="••••••" value="cctv@2026" class="w-full pl-3 pr-10 py-2 bg-obsidian border border-slate-700 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-cyan-500">
+                                        <button
+                                            type="button"
+                                            onclick="togglePasswordVisibility('new-cam-pass', 'eye-icon-cam-pass')"
+                                            title="Show or Hide Stream Password"
+                                            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1"
+                                        >
+                                            <i id="eye-icon-cam-pass" class="fa-solid fa-eye text-xs"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300 mb-1">Default Attendance Role</label>
+                                <select id="new-cam-role" class="w-full px-3.5 py-2 bg-obsidian border border-slate-700 rounded-xl text-xs sm:text-sm text-white focus:outline-none focus:border-cyan-500">
+                                    <option value="LOGIN">Login Only (Entry)</option>
+                                    <option value="LOGOUT">Logout Only (Exit)</option>
+                                    <option value="BOTH">Both (Entry & Exit)</option>
+                                </select>
+                            </div>
+
+                            <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold text-sm shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-link"></i>
+                                <span>Connect & Register Camera</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Right List: Connected Security Cameras & Scanner Slot Assignment (7 cols) -->
+                    <div class="lg:col-span-7 bg-panel border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <h2 class="text-base font-bold text-white">Connected Security System Cameras</h2>
+                                <p class="text-xs text-slate-400">Assign any connected CCTV feed to Scanner Device 1 or Scanner Device 2, rename cameras, or change Login/Logout roles.</p>
+                            </div>
+                        </div>
+
+                        <div id="connected-cameras-list" class="space-y-3">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- TAB 4: OWNER SECURITY & SYSTEM CONTROLS                       -->
+            <!-- ============================================================= -->
+            <section id="view-security" class="tab-section hidden space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
+
+                    <!-- Change Owner Master Password Card -->
+                    <div class="bg-panel border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center">
+                                <i class="fa-solid fa-key text-lg"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-base font-bold text-white">Change Owner Master Password</h2>
+                                <p class="text-xs text-slate-400">Update the password required to unlock VisionGate Pro.</p>
+                            </div>
+                        </div>
+
+                        <form onsubmit="handleChangeOwnerPassword(event)" class="space-y-3.5">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300 mb-1">Current Owner Password</label>
+                                <div class="relative">
+                                    <input type="password" id="sec-current-pass" required placeholder="Enter current password" class="w-full pl-3.5 pr-11 py-2.5 bg-obsidian border border-slate-700 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-cyan-500">
+                                    <button type="button" onclick="togglePasswordVisibility('sec-current-pass', 'eye-sec-curr')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1">
+                                        <i id="eye-sec-curr" class="fa-solid fa-eye text-sm"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300 mb-1">New Owner Password</label>
+                                <div class="relative">
+                                    <input type="password" id="sec-new-pass" required minlength="4" placeholder="Enter new password (min 4 chars)" class="w-full pl-3.5 pr-11 py-2.5 bg-obsidian border border-slate-700 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-cyan-500">
+                                    <button type="button" onclick="togglePasswordVisibility('sec-new-pass', 'eye-sec-new')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1">
+                                        <i id="eye-sec-new" class="fa-solid fa-eye text-sm"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300 mb-1">Confirm New Password</label>
+                                <div class="relative">
+                                    <input type="password" id="sec-confirm-pass" required minlength="4" placeholder="Re-enter new password" class="w-full pl-3.5 pr-11 py-2.5 bg-obsidian border border-slate-700 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-cyan-500">
+                                    <button type="button" onclick="togglePasswordVisibility('sec-confirm-pass', 'eye-sec-conf')" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 p-1">
+                                        <i id="eye-sec-conf" class="fa-solid fa-eye text-sm"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold text-sm shadow-lg shadow-cyan-500/20 transition">
+                                Update Owner Password
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- System Lock & Database Maintenance Card -->
+                    <div class="bg-panel border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between space-y-5">
+                        <div class="space-y-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center">
+                                    <i class="fa-solid fa-shield-cat text-lg"></i>
+                                </div>
+                                <div>
+                                    <h2 class="text-base font-bold text-white">Owner Access & Vault Governance</h2>
+                                    <p class="text-xs text-slate-400">Immediate console locking and demo dataset recovery.</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-obsidian border border-slate-800 rounded-xl p-4 space-y-2 text-xs text-slate-300">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-slate-400">Vault Architecture:</span>
+                                    <span class="font-mono text-cyan-300">Per-Worker Special Code</span>
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-slate-400">Active Scanning Devices:</span>
+                                    <span class="font-mono text-emerald-400">2 CCTV Channels</span>
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-slate-400">Unauthorized Visibility:</span>
+                                    <span class="font-mono text-rose-400">Blocked (Master Lock)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2.5 pt-2">
+                            <button onclick="lockOwnerConsole()" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-lock"></i>
+                                <span>Lock Console Immediately</span>
+                            </button>
+                            <button onclick="openResetConfirmModal()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-semibold text-xs flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-rotate-left"></i>
+                                <span>Reset Demo Workers, Cameras & Vaults</span>
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: ENROLL NEW WORKER WITH UNIQUE SPECIAL CODE                     -->
+    <!-- ===================================================================== -->
+    <div id="new-worker-modal" class="fixed inset-0 z-50 hidden bg-obsidian/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-panel border border-slate-700 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div class="px-5 py-4 bg-surface border-b border-slate-800 flex items-center justify-between">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-id-card-clip text-cyan-400"></i>
+                    <span>Enroll Worker & Assign Special Code</span>
+                </h3>
+                <button onclick="closeNewWorkerModal()" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form onsubmit="saveNewWorker(event)" class="p-5 space-y-4">
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="text-xs font-semibold text-slate-300">Worker Special Code (Unique Vault Key) *</label>
+                        <button type="button" onclick="regenerateSpecialCodeInput()" class="text-[11px] font-mono text-cyan-400 hover:text-cyan-300">
+                            <i class="fa-solid fa-dice mr-1"></i>Generate New
+                        </button>
+                    </div>
+                    <input type="text" id="enroll-special-code" required class="w-full px-3.5 py-2 bg-obsidian border border-cyan-500/50 rounded-xl text-sm font-mono font-bold text-cyan-300 focus:outline-none focus:border-cyan-400">
+                    <p class="text-[11px] text-slate-500 mt-1">All attendance logs for this worker are isolated under this exact Special Code.</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Worker Full Name *</label>
+                    <input type="text" id="enroll-worker-name" required placeholder="e.g. Rajeshwar Kulkarni" class="w-full px-3.5 py-2 bg-obsidian border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-cyan-500">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Department</label>
+                        <select id="enroll-worker-dept" class="w-full px-3 py-2 bg-obsidian border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-cyan-500">
+                            <option value="Manufacturing">Manufacturing</option>
+                            <option value="Logistics">Logistics</option>
+                            <option value="Quality Control">Quality Control</option>
+                            <option value="Maintenance">Maintenance</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Role / Trade</label>
+                        <input type="text" id="enroll-worker-role" required placeholder="e.g. Welder" class="w-full px-3 py-2 bg-obsidian border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-cyan-500">
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-800 flex justify-end gap-2.5">
+                    <button type="button" onclick="closeNewWorkerModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">Cancel</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-semibold shadow-lg shadow-cyan-500/20">
+                        Create Special Code Vault
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: RESET DEMO DATA CONFIRMATION (NO WINDOW.CONFIRM)               -->
+    <!-- ===================================================================== -->
+    <div id="reset-confirm-modal" class="fixed inset-0 z-50 hidden bg-obsidian/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-panel border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center gap-3 text-amber-400">
+                <div class="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center">
+                    <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                </div>
+                <h3 class="text-base font-bold text-white">Reset All Demo Data?</h3>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                This will restore the default 6 workers with unique Special Codes, reset their separate attendance vaults, restore default CCTV cameras, and set the Owner password back to <code class="text-cyan-300 font-mono">admin123</code>.
+            </p>
+            <div class="flex justify-end gap-2.5 pt-2">
+                <button onclick="document.getElementById('reset-confirm-modal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">Cancel</button>
+                <button onclick="executeFullReset()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">Confirm Reset</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. STORAGE KEYS & APPLICATION STATE
+        // =========================================================================
+        const KEYS = {
+            OWNER_PASS: 'vg_pro_owner_password',
+            WORKERS: 'vg_pro_workers',
+            CAMERAS: 'vg_pro_cameras',
+            SLOTS: 'vg_pro_scanner_slots',
+            VAULT_PREFIX: 'vg_pro_vault_' // Separate storage key per worker Special Code!
+        };
+
+        let isOwnerUnlocked = false;
+        let workers = [];
+        let cameras = [];
+        let scannerSlots = {
+            1: { cameraId: 'CAM-01' },
+            2: { cameraId: 'CAM-02' }
+        };
+        let slotStreams = { 1: null, 2: null };
+        let selectedVaultCode = null;
+
+        // Helper to generate SVG Avatar data-URIs
+        function makeAvatarSVG(initials, bgHex) {
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+                <rect width="120" height="120" rx="24" fill="${bgHex}"/>
+                <circle cx="60" cy="46" r="20" fill="rgba(255,255,255,0.22)"/>
+                <path d="M24 112 C24 84, 96 84, 96 112" fill="rgba(255,255,255,0.22)"/>
+                <text x="60" y="70" font-family="Inter, sans-serif" font-size="32" font-weight="700" fill="#ffffff" text-anchor="middle">${initials}</text>
+            </svg>`;
+            return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+        }
+
+        function generateUniqueSpecialCode() {
+            let code;
+            do {
+                const num = Math.floor(1000 + Math.random() * 9000);
+                code = `WRK-${num}`;
+            } while (workers.some(w => w.specialCode === code));
+            return code;
+        }
+
+        function formatDuration(ms) {
+            if (!ms || ms < 0) return '00h 00m 00s';
+            const totalSeconds = Math.floor(ms / 1000);
+            const hrs = Math.floor(totalSeconds / 3600);
+            const mins = Math.floor((totalSeconds % 3600) / 60);
+            const secs = totalSeconds % 60;
+            return `${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+        }
+
+        function formatTimeOnly(isoString) {
+            if (!isoString) return '--:--:--';
+            return new Date(isoString).toLocaleTimeString('en-GB', { hour12: false });
+        }
+
+        function formatDateOnly(isoString) {
+            if (!isoString) return '----';
+            return new Date(isoString).toLocaleDateString('en-CA');
+        }
+
+        // =========================================================================
+        // 2. ISOLATED PER-WORKER SPECIAL CODE STORAGE ENGINE
+        // =========================================================================
+        // Reads only the attendance sessions belonging to a specific worker's Special Code
+        function getWorkerVaultRecords(specialCode) {
+            try {
+                const raw = localStorage.getItem(KEYS.VAULT_PREFIX + specialCode);
+                return raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        // Writes attendance sessions exclusively to that worker's Special Code vault
+        function saveWorkerVaultRecords(specialCode, records) {
+            try {
+                localStorage.setItem(KEYS.VAULT_PREFIX + specialCode, JSON.stringify(records));
+            } catch (e) {
+                console.warn('Vault save error:', e);
+            }
+        }
+
+        // =========================================================================
+        // 3. DEFAULT SEED DATA INITIALIZATION
+        // =========================================================================
+        function seedDefaultData() {
+            if (!localStorage.getItem(KEYS.OWNER_PASS)) {
+                localStorage.setItem(KEYS.OWNER_PASS, 'admin123');
+            }
+
+            const existingWorkers = localStorage.getItem(KEYS.WORKERS);
+            if (!existingWorkers) {
+                const defaultWorkers = [
+                    { specialCode: 'WRK-8841', name: 'Aarav Kulkarni', dept: 'Manufacturing', role: 'CNC Lead Operator', color: '#0891b2' },
+                    { specialCode: 'WRK-3920', name: 'Priya Nair', dept: 'Quality Control', role: 'QA Inspector', color: '#7c3aed' },
+                    { specialCode: 'WRK-5104', name: 'Vikramaditya Joshi', dept: 'Logistics', role: 'Dispatch Supervisor', color: '#2563eb' },
+                    { specialCode: 'WRK-6472', name: 'Sneha Deshpande', dept: 'Manufacturing', role: 'Assembly Technician', color: '#059669' },
+                    { specialCode: 'WRK-7295', name: 'Rohan Patil', dept: 'Maintenance', role: 'Automation Engineer', color: '#d97706' },
+                    { specialCode: 'WRK-4189', name: 'Ananya Sharma', dept: 'Quality Control', role: 'Metrology Analyst', color: '#db2777' }
+                ].map(w => {
+                    const initials = w.name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase();
+                    return { ...w, avatar: makeAvatarSVG(initials, w.color) };
+                });
+
+                workers = defaultWorkers;
+                localStorage.setItem(KEYS.WORKERS, JSON.stringify(workers));
+
+                // Seed isolated vault entries per Special Code
+                const now = Date.now();
+                // WRK-8841: Completed a 4h 12m shift earlier today + currently logged in
+                saveWorkerVaultRecords('WRK-8841', [
+                    {
+                        sessionId: 'SES-1002',
+                        specialCode: 'WRK-8841',
+                        loginTime: new Date(now - 95 * 60 * 1000).toISOString(),
+                        loginCamera: 'Main Entry Gate CCTV',
+                        logoutTime: null,
+                        logoutCamera: null,
+                        durationMs: null,
+                        confidence: 99.4
+                    },
+                    {
+                        sessionId: 'SES-1001',
+                        specialCode: 'WRK-8841',
+                        loginTime: new Date(now - 6 * 3600 * 1000).toISOString(),
+                        loginCamera: 'Main Entry Gate CCTV',
+                        logoutTime: new Date(now - (6 * 3600 - 15120) * 1000).toISOString(),
+                        logoutCamera: 'Exit Turnstile CCTV',
+                        durationMs: 15120 * 1000, // 4h 12m 00s
+                        confidence: 98.9
+                    }
+                ]);
+
+                // WRK-3920: Completed a 3h 45m session
+                saveWorkerVaultRecords('WRK-3920', [
+                    {
+                        sessionId: 'SES-1003',
+                        specialCode: 'WRK-3920',
+                        loginTime: new Date(now - 5 * 3600 * 1000).toISOString(),
+                        loginCamera: 'Main Entry Gate CCTV',
+                        logoutTime: new Date(now - (5 * 3600 - 13500) * 1000).toISOString(),
+                        logoutCamera: 'Exit Turnstile CCTV',
+                        durationMs: 13500 * 1000, // 3h 45m 00s
+                        confidence: 99.1
+                    }
+                ]);
+
+                // WRK-5104: Currently logged in on site
+                saveWorkerVaultRecords('WRK-5104', [
+                    {
+                        sessionId: 'SES-1004',
+                        specialCode: 'WRK-5104',
+                        loginTime: new Date(now - 142 * 60 * 1000).toISOString(),
+                        loginCamera: 'Main Entry Gate CCTV',
+                        logoutTime: null,
+                        logoutCamera: null,
+                        durationMs: null,
+                        confidence: 98.6
+                    }
+                ]);
+            } else {
+                workers = JSON.parse(existingWorkers);
+            }
+
+            const existingCams = localStorage.getItem(KEYS.CAMERAS);
+            if (!existingCams) {
+                cameras = [
+                    {
+                        id: 'CAM-01',
+                        name: 'Main Entry Gate CCTV',
+                        protocol: 'RTSP / ONVIF',
+                        channel: 'CH-01 / 554',
+                        url: 'rtsp://192.168.1.101:554/Streaming/Channels/101',
+                        role: 'LOGIN',
+                        status: 'ONLINE'
+                    },
+                    {
+                        id: 'CAM-02',
+                        name: 'Exit Turnstile CCTV',
+                        protocol: 'RTSP / ONVIF',
+                        channel: 'CH-02 / 554',
+                        url: 'rtsp://192.168.1.102:554/Streaming/Channels/201',
+                        role: 'LOGOUT',
+                        status: 'ONLINE'
+                    },
+                    {
+                        id: 'CAM-03',
+                        name: 'Loading Bay Hybrid Cam',
+                        protocol: 'DVR / NVR Channel',
+                        channel: 'CH-03 / 8000',
+                        url: 'rtsp://192.168.1.103:554/Streaming/Channels/301',
+                        role: 'BOTH',
+                        status: 'ONLINE'
+                    }
+                ];
+                localStorage.setItem(KEYS.CAMERAS, JSON.stringify(cameras));
+            } else {
+                cameras = JSON.parse(existingCams);
+            }
+
+            const existingSlots = localStorage.getItem(KEYS.SLOTS);
+            if (existingSlots) {
+                scannerSlots = JSON.parse(existingSlots);
+            } else {
+                localStorage.setItem(KEYS.SLOTS, JSON.stringify(scannerSlots));
+            }
+
+            if (workers.length > 0 && !selectedVaultCode) {
+                selectedVaultCode = workers[0].specialCode;
+            }
+        }
+
+        // =========================================================================
+        // 4. OWNER PASSWORD SECURITY & SHOW/HIDE PASSWORD TOGGLES
+        // =========================================================================
+        function togglePasswordVisibility(inputId, iconId) {
+            const input = document.getElementById(inputId);
+            const icon = document.getElementById(iconId);
+            if (!input || !icon) return;
+
+            if (input.type === 'password') {
+                input.type = 'text';
+                icon.classList.remove('fa-eye');
+                icon.classList.add('fa-eye-slash');
+            } else {
+                input.type = 'password';
+                icon.classList.remove('fa-eye-slash');
+                icon.classList.add('fa-eye');
+            }
+        }
+
+        function fillDemoPassword() {
+            const storedPass = localStorage.getItem(KEYS.OWNER_PASS) || 'admin123';
+            document.getElementById('owner-login-password').value = storedPass;
+            document.getElementById('login-error-msg').classList.add('hidden');
+        }
+
+        function handleOwnerLogin(e) {
+            e.preventDefault();
+            const entered = document.getElementById('owner-login-password').value;
+            const actual = localStorage.getItem(KEYS.OWNER_PASS) || 'admin123';
+
+            if (entered === actual) {
+                isOwnerUnlocked = true;
+                document.getElementById('login-error-msg').classList.add('hidden');
+                document.getElementById('owner-login-password').value = '';
+                document.getElementById('owner-lock-screen').classList.add('hidden');
+                document.getElementById('app-shell').classList.remove('hidden');
+                refreshAllViews();
+                showToast('Owner Authenticated. Dual-Camera Suite & Worker Vaults unlocked.', 'success');
+            } else {
+                document.getElementById('login-error-msg').classList.remove('hidden');
+                showToast('Incorrect Owner Password. Access blocked.', 'error');
+            }
+        }
+
+        function lockOwnerConsole() {
+            isOwnerUnlocked = false;
+            // Stop any active webcams when locking console
+            [1, 2].forEach(slot => {
+                if (slotStreams[slot]) {
+                    slotStreams[slot].getTracks().forEach(t => t.stop());
+                    slotStreams[slot] = null;
+                }
+            });
+            document.getElementById('app-shell').classList.add('hidden');
+            document.getElementById('owner-lock-screen').classList.remove('hidden');
+            showToast('System locked. Owner password required to view data.', 'info');
+        }
+
+        function handleChangeOwnerPassword(e) {
+            e.preventDefault();
+            const curr = document.getElementById('sec-current-pass').value;
+            const next = document.getElementById('sec-new-pass').value;
+            const conf = document.getElementById('sec-confirm-pass').value;
+            const actual = localStorage.getItem(KEYS.OWNER_PASS) || 'admin123';
+
+            if (curr !== actual) {
+                showToast('Current Owner Password is incorrect.', 'error');
+                return;
+            }
+            if (next !== conf) {
+                showToast('New password and confirmation do not match.', 'error');
+                return;
+            }
+            localStorage.setItem(KEYS.OWNER_PASS, next);
+            document.getElementById('sec-current-pass').value = '';
+            document.getElementById('sec-new-pass').value = '';
+            document.getElementById('sec-confirm-pass').value = '';
+            showToast('Owner Master Password updated successfully.', 'success');
+        }
+
+        // =========================================================================
+        // 5. NAVIGATION & LIVE CLOCK
+        // =========================================================================
+        function switchTab(tabName) {
+            if (!isOwnerUnlocked) {
+                lockOwnerConsole();
+                return;
+            }
+            document.querySelectorAll('.tab-section').forEach(sec => sec.classList.add('hidden'));
+            document.getElementById(`view-${tabName}`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-tab').forEach(btn => {
+                btn.className = 'nav-tab flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 border border-transparent';
+            });
+            const active = document.getElementById(`nav-tab-${tabName}`);
+            active.className = 'nav-tab flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap bg-cyan-500/15 text-cyan-300 border border-cyan-500/40';
+
+            if (tabName === 'vaults') renderWorkerVaultList();
+            if (tabName === 'cameras') renderConnectedCamerasList();
+        }
+
+        function startSystemClock() {
+            const tick = () => {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString('en-GB', { hour12: false });
+                const dateStr = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+                const clockEl = document.getElementById('live-clock');
+                const dateEl = document.getElementById('live-date');
+                if (clockEl) clockEl.textContent = timeStr;
+                if (dateEl) dateEl.textContent = dateStr;
+
+                const osd1 = document.getElementById('cam1-osd-time');
+                const osd2 = document.getElementById('cam2-osd-time');
+                if (osd1) osd1.textContent = `REC • ${timeStr}`;
+                if (osd2) osd2.textContent = `REC • ${timeStr}`;
+
+                // Live-update duration tickers for currently logged-in sessions
+                if (isOwnerUnlocked) {
+                    updateLiveSessionCounters();
+                }
+            };
+            tick();
+            setInterval(tick, 1000);
+        }
+
+        // =========================================================================
+        // 6. DUAL SCANNER CONFIGURATION & FACE SCANNING LOGIC
+        // =========================================================================
+        function syncScannerUI() {
+            [1, 2].forEach(slot => {
+                const camId = scannerSlots[slot].cameraId;
+                const cam = cameras.find(c => c.id === camId) || cameras[0];
+                if (!cam) return;
+
+                document.getElementById(`cam${slot}-name-input`).value = cam.name;
+                document.getElementById(`cam${slot}-role-select`).value = cam.role;
+                document.getElementById(`cam${slot}-stream-url-badge`).textContent = cam.url;
+
+                const hudMode = document.getElementById(`cam${slot}-hud-mode`);
+                const roleSelect = document.getElementById(`cam${slot}-role-select`);
+
+                if (cam.role === 'LOGIN') {
+                    hudMode.textContent = 'LOGIN ONLY (ENTRY)';
+                    hudMode.className = 'text-emerald-400 font-bold';
+                    roleSelect.className = 'w-full px-3 py-1.5 rounded-lg bg-obsidian border border-slate-700 text-xs font-semibold text-emerald-300 focus:outline-none focus:border-cyan-500';
+                } else if (cam.role === 'LOGOUT') {
+                    hudMode.textContent = 'LOGOUT ONLY (EXIT)';
+                    hudMode.className = 'text-amber-400 font-bold';
+                    roleSelect.className = 'w-full px-3 py-1.5 rounded-lg bg-obsidian border border-slate-700 text-xs font-semibold text-amber-300 focus:outline-none focus:border-cyan-500';
+                } else {
+                    hudMode.textContent = 'BOTH (ENTRY & EXIT)';
+                    hudMode.className = 'text-cyan-400 font-bold';
+                    roleSelect.className = 'w-full px-3 py-1.5 rounded-lg bg-obsidian border border-slate-700 text-xs font-semibold text-cyan-300 focus:outline-none focus:border-cyan-500';
+                }
+
+                // Populate Source Dropdown
+                const srcSelect = document.getElementById(`cam${slot}-source-select`);
+                srcSelect.innerHTML = cameras.map(c =>
+                    `<option value="${c.id}" ${c.id === cam.id ? 'selected' : ''}>${c.name} (${c.protocol})</option>`
+                ).join('');
+
+                // Populate Worker Quick-Scan Selector
+                const workerSelect = document.getElementById(`cam${slot}-worker-sim-select`);
+                workerSelect.innerHTML = workers.map(w =>
+                    `<option value="${w.specialCode}">${w.specialCode} — ${w.name}</option>`
+                ).join('');
+            });
+        }
+
+        function updateCameraName(slot, newName) {
+            const trimmed = newName.trim();
+            if (!trimmed) return;
+            const camId = scannerSlots[slot].cameraId;
+            const cam = cameras.find(c => c.id === camId);
+            if (cam) {
+                cam.name = trimmed;
+                localStorage.setItem(KEYS.CAMERAS, JSON.stringify(cameras));
+                syncScannerUI();
+                renderConnectedCamerasList();
+                showToast(`Scanner ${slot} renamed to "${trimmed}".`, 'info');
+            }
+        }
+
+        function updateCameraRole(slot, newRole) {
+            const camId = scannerSlots[slot].cameraId;
+            const cam = cameras.find(c => c.id === camId);
+            if (cam) {
+                cam.role = newRole;
+                localStorage.setItem(KEYS.CAMERAS, JSON.stringify(cameras));
+                syncScannerUI();
+                renderConnectedCamerasList();
+                const label = newRole === 'LOGIN' ? 'Login Only' : newRole === 'LOGOUT' ? 'Logout Only' : 'Both (Login & Logout)';
+                showToast(`${cam.name} set to ${label} mode.`, 'info');
+            }
+        }
+
+        function assignSourceToSlot(slot, cameraId) {
+            scannerSlots[slot].cameraId = cameraId;
+            localStorage.setItem(KEYS.SLOTS, JSON.stringify(scannerSlots));
+            syncScannerUI();
+            const cam = cameras.find(c => c.id === cameraId);
+            showToast(`Assigned "${cam ? cam.name : cameraId}" to Scanner Device ${slot}.`, 'success');
+        }
+
+        async function toggleSlotWebcam(slot) {
+            const video = document.getElementById(`cam${slot}-video`);
+            const simDisplay = document.getElementById(`cam${slot}-sim-display`);
+
+            if (slotStreams[slot]) {
+                slotStreams[slot].getTracks().forEach(t => t.stop());
+                slotStreams[slot] = null;
+                video.srcObject = null;
+                video.classList.add('hidden');
+                simDisplay.classList.remove('hidden');
+                showToast(`Scanner ${slot} webcam stopped.`, 'info');
+                return;
+            }
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+                slotStreams[slot] = stream;
+                video.srcObject = stream;
+                video.classList.remove('hidden');
+                simDisplay.classList.add('hidden');
+                showToast(`Live webcam connected to Scanner ${slot}.`, 'success');
+            } catch (err) {
+                showToast(`Webcam permission unavailable on Scanner ${slot}. Using CCTV stream simulator.`, 'warning');
+            }
+        }
+
+        // Core Biometric Scan Execution on Camera 1 or Camera 2
+        function simulateCameraScan(slot) {
+            const specialCode = document.getElementById(`cam${slot}-worker-sim-select`).value;
+            const worker = workers.find(w => w.specialCode === specialCode);
+            const camId = scannerSlots[slot].cameraId;
+            const camera = cameras.find(c => c.id === camId);
+
+            if (!worker || !camera) return;
+
+            const nowIso = new Date().toISOString();
+            const nowMs = Date.now();
+            const confidence = Number((97.2 + Math.random() * 2.6).toFixed(1));
+
+            // Retrieve ONLY this worker's isolated Special Code vault
+            const vaultRecords = getWorkerVaultRecords(worker.specialCode);
+            const openSessionIndex = vaultRecords.findIndex(r => r.logoutTime === null);
+
+            let actionPerformed = '';
+
+            if (camera.role === 'LOGIN') {
+                if (openSessionIndex !== -1) {
+                    showToast(`${worker.name} (${worker.specialCode}) is ALREADY logged in since ${formatTimeOnly(vaultRecords[openSessionIndex].loginTime)}. Scan on a Logout or Both camera to clock out.`, 'warning');
+                    flashCameraHUD(slot, `ALREADY IN: ${worker.specialCode}`, 'amber');
+                    return;
+                }
+                vaultRecords.unshift({
+                    sessionId: `SES-${Math.floor(1000 + Math.random() * 9000)}`,
+                    specialCode: worker.specialCode,
+                    loginTime: nowIso,
+                    loginCamera: camera.name,
+                    logoutTime: null,
+                    logoutCamera: null,
+                    durationMs: null,
+                    confidence
+                });
+                actionPerformed = 'LOGIN';
+            } else if (camera.role === 'LOGOUT') {
+                if (openSessionIndex === -1) {
+                    showToast(`Cannot Logout: ${worker.name} (${worker.specialCode}) has no active Login session.`, 'error');
+                    flashCameraHUD(slot, `NO OPEN LOGIN: ${worker.specialCode}`, 'rose');
+                    return;
+                }
+                const loginMs = new Date(vaultRecords[openSessionIndex].loginTime).getTime();
+                const durationMs = Math.max(1000, nowMs - loginMs);
+                vaultRecords[openSessionIndex].logoutTime = nowIso;
+                vaultRecords[openSessionIndex].logoutCamera = camera.name;
+                vaultRecords[openSessionIndex].durationMs = durationMs;
+                actionPerformed = 'LOGOUT';
+            } else {
+                // BOTH (Smart Toggle: Login if clocked out, Logout + Duration if clocked in)
+                if (openSessionIndex === -1) {
+                    vaultRecords.unshift({
+                        sessionId: `SES-${Math.floor(1000 + Math.random() * 9000)}`,
+                        specialCode: worker.specialCode,
+                        loginTime: nowIso,
+                        loginCamera: camera.name,
+                        logoutTime: null,
+                        logoutCamera: null,
+                        durationMs: null,
+                        confidence
+                    });
+                    actionPerformed = 'LOGIN';
+                } else {
+                    const loginMs = new Date(vaultRecords[openSessionIndex].loginTime).getTime();
+                    const durationMs = Math.max(1000, nowMs - loginMs);
+                    vaultRecords[openSessionIndex].logoutTime = nowIso;
+                    vaultRecords[openSessionIndex].logoutCamera = camera.name;
+                    vaultRecords[openSessionIndex].durationMs = durationMs;
+                    actionPerformed = 'LOGOUT';
+                }
+            }
+
+            // Persist back strictly into this worker's Special Code vault
+            saveWorkerVaultRecords(worker.specialCode, vaultRecords);
+
+            if (actionPerformed === 'LOGIN') {
+                flashCameraHUD(slot, `LOGIN OK • ${worker.specialCode} (${confidence}%)`, 'emerald');
+                showToast(`LOGIN: ${worker.name} (${worker.specialCode}) scanned at ${camera.name}.`, 'success');
+            } else {
+                const durText = formatDuration(vaultRecords[openSessionIndex].durationMs);
+                flashCameraHUD(slot, `LOGOUT • ${durText}`, 'amber');
+                showToast(`LOGOUT: ${worker.name} (${worker.specialCode}) at ${camera.name}. Duration: ${durText}`, 'info');
+            }
+
+            refreshAllViews();
+        }
+
+        function flashCameraHUD(slot, message, colorTheme) {
+            const reticle = document.getElementById(`cam${slot}-reticle`);
+            const banner = document.getElementById(`cam${slot}-hud-banner`);
+
+            const borderMap = {
+                emerald: 'border-emerald-400 bg-emerald-500/15',
+                amber: 'border-amber-400 bg-amber-500/15',
+                rose: 'border-rose-400 bg-rose-500/15'
+            };
+
+            reticle.className = `pointer-events-none absolute w-44 h-48 border-2 rounded-2xl animate-reticle flex flex-col justify-between p-2 transition-colors duration-300 z-20 ${borderMap[colorTheme] || 'border-cyan-400'}`;
+            banner.textContent = message;
+
+            setTimeout(() => {
+                const defaultColor = slot === 1 ? 'border-cyan-400/50' : 'border-purple-400/50';
+                reticle.className = `pointer-events-none absolute w-44 h-48 border-2 ${defaultColor} rounded-2xl animate-reticle flex flex-col justify-between p-2 transition-colors duration-300 z-20`;
+                banner.textContent = slot === 1 ? 'SCANNING ENTRY ZONE...' : 'SCANNING EXIT ZONE...';
+            }, 2600);
+        }
+
+        // =========================================================================
+        // 7. LIVE SESSIONS TABLE & REAL-TIME DURATION TICKERS
+        // =========================================================================
+        function renderLiveSessionsTable() {
+            const tbody = document.getElementById('live-sessions-tbody');
+            const allSessions = [];
+
+            workers.forEach(w => {
+                const recs = getWorkerVaultRecords(w.specialCode);
+                recs.forEach(r => {
+                    allSessions.push({ ...r, workerName: w.name, dept: w.dept });
+                });
+            });
+
+            // Sort newest login first
+            allSessions.sort((a, b) => new Date(b.loginTime) - new Date(a.loginTime));
+
+            let activeCount = 0;
+            let completedCount = 0;
+            allSessions.forEach(s => {
+                if (s.logoutTime === null) activeCount++;
+                else completedCount++;
+            });
+
+            document.getElementById('stat-total-workers').textContent = workers.length;
+            document.getElementById('stat-active-sessions').textContent = activeCount;
+            document.getElementById('stat-completed-sessions').textContent = completedCount;
+            document.getElementById('badge-worker-count').textContent = workers.length;
+
+            if (allSessions.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-500">No biometric scans recorded yet. Scan a worker on Camera 1 or Camera 2 above.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = allSessions.slice(0, 15).map(s => {
+                const isOpen = s.logoutTime === null;
+                const liveMs = isOpen ? (Date.now() - new Date(s.loginTime).getTime()) : s.durationMs;
+
+                return `
+                    <tr class="hover:bg-surface/60 transition">
+                        <td class="py-3 px-4">
+                            <button onclick="openSpecificWorkerVault('${s.specialCode}')" class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition" title="Open Isolated Special Code Vault">
+                                ${s.specialCode}
+                            </button>
+                        </td>
+                        <td class="py-3 px-4">
+                            <div class="font-semibold text-white">${s.workerName}</div>
+                            <div class="text-[11px] text-slate-400">${s.dept}</div>
+                        </td>
+                        <td class="py-3 px-4">
+                            <div class="font-mono text-xs text-emerald-300 font-semibold">${formatTimeOnly(s.loginTime)} <span class="text-slate-500 font-normal">(${formatDateOnly(s.loginTime)})</span></div>
+                            <div class="text-[11px] text-slate-400"><i class="fa-solid fa-video text-cyan-400/70 mr-1"></i>${s.loginCamera}</div>
+                        </td>
+                        <td class="py-3 px-4">
+                            ${isOpen
+                                ? `<span class="font-mono text-xs text-slate-500">Still Logged In...</span>`
+                                : `<div class="font-mono text-xs text-amber-300 font-semibold">${formatTimeOnly(s.logoutTime)}</div>
+                                   <div class="text-[11px] text-slate-400"><i class="fa-solid fa-video text-purple-400/70 mr-1"></i>${s.logoutCamera}</div>`
+                            }
+                        </td>
+                        <td class="py-3 px-4 font-mono text-xs font-bold ${isOpen ? 'text-emerald-400 live-duration-cell' : 'text-white'}" data-login-iso="${isOpen ? s.loginTime : ''}">
+                            ${formatDuration(liveMs)}
+                        </td>
+                        <td class="py-3 px-4">
+                            ${isOpen
+                                ? `<span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>LOGGED IN</span>`
+                                : `<span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">COMPLETED</span>`
+                            }
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function updateLiveSessionCounters() {
+            document.querySelectorAll('.live-duration-cell').forEach(cell => {
+                const iso = cell.getAttribute('data-login-iso');
+                if (iso) {
+                    const diff = Date.now() - new Date(iso).getTime();
+                    cell.textContent = formatDuration(diff);
+                }
+            });
+        }
+
+        // =========================================================================
+        // 8. WORKER SPECIAL CODE VAULTS (SEPARATE PER-WORKER ATTENDANCE DATA)
+        // =========================================================================
+        function openSpecificWorkerVault(specialCode) {
+            selectedVaultCode = specialCode;
+            switchTab('vaults');
+        }
+
+        function renderWorkerVaultList() {
+            const query = (document.getElementById('vault-search-input').value || '').toLowerCase().trim();
+            const listEl = document.getElementById('worker-vault-list');
+
+            const filtered = workers.filter(w =>
+                w.specialCode.toLowerCase().includes(query) ||
+                w.name.toLowerCase().includes(query) ||
+                w.dept.toLowerCase().includes(query)
+            );
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-500">No worker Special Code matches "${query}".</div>`;
+                return;
+            }
+
+            if (!filtered.some(w => w.specialCode === selectedVaultCode)) {
+                selectedVaultCode = filtered[0].specialCode;
+            }
+
+            listEl.innerHTML = filtered.map(w => {
+                const records = getWorkerVaultRecords(w.specialCode);
+                const isSelected = w.specialCode === selectedVaultCode;
+                const isCurrentlyIn = records.some(r => r.logoutTime === null);
+
+                return `
+                    <button onclick="selectVault('${w.specialCode}')" class="w-full text-left p-3.5 rounded-xl border transition flex items-center justify-between gap-3 ${isSelected ? 'bg-cyan-500/15 border-cyan-500/50 shadow-md' : 'bg-obsidian/80 border-slate-800 hover:border-slate-700'}">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <img src="${w.avatar}" alt="${w.name}" class="w-11 h-11 rounded-xl object-cover shrink-0">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono text-xs font-bold text-cyan-300">${w.specialCode}</span>
+                                    ${isCurrentlyIn ? '<span class="w-2 h-2 rounded-full bg-emerald-400" title="Currently Logged In"></span>' : ''}
+                                </div>
+                                <div class="text-sm font-bold text-white truncate">${w.name}</div>
+                                <div class="text-[11px] text-slate-400 truncate">${w.dept} • ${w.role}</div>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <div class="font-mono text-xs font-bold text-slate-200">${records.length} Logs</div>
+                            <div class="text-[10px] text-slate-500">Isolated Vault</div>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+
+            renderSelectedVaultDetail();
+        }
+
+        function selectVault(specialCode) {
+            selectedVaultCode = specialCode;
+            renderWorkerVaultList();
+        }
+
+        function renderSelectedVaultDetail() {
+            const container = document.getElementById('selected-vault-detail');
+            const worker = workers.find(w => w.specialCode === selectedVaultCode);
+            if (!worker) return;
+
+            const records = getWorkerVaultRecords(worker.specialCode);
+            let totalCompletedMs = 0;
+            records.forEach(r => {
+                if (r.durationMs) totalCompletedMs += r.durationMs;
+            });
+
+            container.innerHTML = `
+                <div class="space-y-5">
+                    <!-- Vault Header -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                        <div class="flex items-center gap-3.5">
+                            <img src="${worker.avatar}" alt="${worker.name}" class="w-14 h-14 rounded-2xl object-cover border border-cyan-500/40">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">SPECIAL CODE: ${worker.specialCode}</span>
+                                </div>
+                                <h3 class="text-lg font-bold text-white mt-1">${worker.name}</h3>
+                                <p class="text-xs text-slate-400">${worker.dept} • ${worker.role}</p>
+                            </div>
+                        </div>
+                        <button onclick="exportSingleWorkerCSV('${worker.specialCode}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 self-start transition">
+                            <i class="fa-solid fa-file-arrow-down"></i>
+                            <span>Export ${worker.specialCode} CSV</span>
+                        </button>
+                    </div>
+
+                    <!-- Isolated Vault Summary Metrics -->
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="bg-obsidian border border-slate-800 rounded-xl p-3">
+                            <div class="text-[10px] font-semibold uppercase text-slate-400">Storage Key</div>
+                            <div class="font-mono text-xs font-bold text-cyan-300 mt-1 truncate">${KEYS.VAULT_PREFIX}${worker.specialCode}</div>
+                        </div>
+                        <div class="bg-obsidian border border-slate-800 rounded-xl p-3">
+                            <div class="text-[10px] font-semibold uppercase text-slate-400">Total Sessions</div>
+                            <div class="font-mono text-base font-bold text-white mt-0.5">${records.length}</div>
+                        </div>
+                        <div class="bg-obsidian border border-slate-800 rounded-xl p-3">
+                            <div class="text-[10px] font-semibold uppercase text-slate-400">Total Logged Time</div>
+                            <div class="font-mono text-sm sm:text-base font-bold text-emerald-400 mt-0.5">${formatDuration(totalCompletedMs)}</div>
+                        </div>
+                    </div>
+
+                    <!-- Dedicated Attendance Ledger Table for This Special Code -->
+                    <div class="overflow-x-auto rounded-xl border border-slate-800">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-surface text-slate-400 text-[11px] uppercase font-semibold border-b border-slate-800">
+                                    <th class="py-2.5 px-3">Date</th>
+                                    <th class="py-2.5 px-3">Login (Entry Cam)</th>
+                                    <th class="py-2.5 px-3">Logout (Exit Cam)</th>
+                                    <th class="py-2.5 px-3">Worked Duration</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/80 text-xs">
+                                ${records.length === 0
+                                    ? `<tr><td colspan="4" class="py-8 text-center text-slate-500">No attendance entries stored in vault ${worker.specialCode} yet.</td></tr>`
+                                    : records.map(r => {
+                                        const isOpen = r.logoutTime === null;
+                                        const dur = isOpen ? (Date.now() - new Date(r.loginTime).getTime()) : r.durationMs;
+                                        return `
+                                            <tr class="hover:bg-surface/50">
+                                                <td class="py-3 px-3 font-mono text-slate-300">${formatDateOnly(r.loginTime)}</td>
+                                                <td class="py-3 px-3">
+                                                    <div class="font-mono font-semibold text-emerald-300">${formatTimeOnly(r.loginTime)}</div>
+                                                    <div class="text-[11px] text-slate-400">${r.loginCamera}</div>
+                                                </td>
+                                                <td class="py-3 px-3">
+                                                    ${isOpen
+                                                        ? `<span class="text-emerald-400 font-semibold">Active Session</span>`
+                                                        : `<div class="font-mono font-semibold text-amber-300">${formatTimeOnly(r.logoutTime)}</div>
+                                                           <div class="text-[11px] text-slate-400">${r.logoutCamera}</div>`
+                                                    }
+                                                </td>
+                                                <td class="py-3 px-3 font-mono font-bold ${isOpen ? 'text-emerald-400 live-duration-cell' : 'text-white'}" data-login-iso="${isOpen ? r.loginTime : ''}">
+                                                    ${formatDuration(dur)}
+                                                </td>
+                                            </tr>
+                                        `;
+                                    }).join('')
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Enroll New Worker Modal Handlers
+        function openNewWorkerModal() {
+            regenerateSpecialCodeInput();
+            document.getElementById('enroll-worker-name').value = '';
+            document.getElementById('enroll-worker-role').value = '';
+            document.getElementById('new-worker-modal').classList.remove('hidden');
+        }
+
+        function closeNewWorkerModal() {
+            document.getElementById('new-worker-modal').classList.add('hidden');
+        }
+
+        function regenerateSpecialCodeInput() {
+            document.getElementById('enroll-special-code').value = generateUniqueSpecialCode();
+        }
+
+        function saveNewWorker(e) {
+            e.preventDefault();
+            const specialCode = document.getElementById('enroll-special-code').value.trim().toUpperCase();
+            const name = document.getElementById('enroll-worker-name').value.trim();
+            const dept = document.getElementById('enroll-worker-dept').value;
+            const role = document.getElementById('enroll-worker-role').value.trim();
+
+            if (workers.some(w => w.specialCode === specialCode)) {
+                showToast(`Special Code ${specialCode} is already assigned. Generate a unique code.`, 'error');
+                return;
+            }
+
+            const palette = ['#0891b2', '#7c3aed', '#2563eb', '#059669', '#d97706', '#db2777'];
+            const color = palette[workers.length % palette.length];
+            const initials = name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase();
+
+            const newWorker = {
+                specialCode,
+                name,
+                dept,
+                role,
+                color,
+                avatar: makeAvatarSVG(initials, color)
+            };
+
+            workers.unshift(newWorker);
+            localStorage.setItem(KEYS.WORKERS, JSON.stringify(workers));
+            // Initialize empty separate vault strictly for this Special Code
+            saveWorkerVaultRecords(specialCode, []);
+
+            selectedVaultCode = specialCode;
+            closeNewWorkerModal();
+            refreshAllViews();
+            showToast(`Enrolled ${name} with isolated Special Code Vault ${specialCode}.`, 'success');
+        }
+
+        // =========================================================================
+        // 9. CCTV & SECURITY CAMERA MANAGEMENT
+        // =========================================================================
+        function addSecurityCamera(e) {
+            e.preventDefault();
+            const name = document.getElementById('new-cam-name').value.trim();
+            const protocol = document.getElementById('new-cam-protocol').value;
+            const channel = document.getElementById('new-cam-channel').value.trim();
+            const url = document.getElementById('new-cam-url').value.trim();
+            const role = document.getElementById('new-cam-role').value;
+
+            const newCam = {
+                id: `CAM-${String(cameras.length + 1).padStart(2, '0')}`,
+                name,
+                protocol,
+                channel,
+                url,
+                role,
+                status: 'ONLINE'
+            };
+
+            cameras.push(newCam);
+            localStorage.setItem(KEYS.CAMERAS, JSON.stringify(cameras));
+
+            document.getElementById('new-cam-name').value = '';
+            document.getElementById('new-cam-url').value = '';
+
+            syncScannerUI();
+            renderConnectedCamerasList();
+            showToast(`Connected "${name}" (${protocol}) to VisionGate Pro.`, 'success');
+        }
+
+        function renderConnectedCamerasList() {
+            const container = document.getElementById('connected-cameras-list');
+            container.innerHTML = cameras.map(cam => {
+                const inSlot1 = scannerSlots[1].cameraId === cam.id;
+                const inSlot2 = scannerSlots[2].cameraId === cam.id;
+
+                const roleBadge = cam.role === 'LOGIN'
+                    ? '<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">LOGIN ONLY</span>'
+                    : cam.role === 'LOGOUT'
+                        ? '<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">LOGOUT ONLY</span>'
+                        : '<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">BOTH (LOGIN & LOGOUT)</span>';
+
+                return `
+                    <div class="bg-obsidian border border-slate-800 rounded-xl p-4 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                                <span class="font-mono text-xs text-slate-400">${cam.id}</span>
+                                <input
+                                    type="text"
+                                    value="${cam.name}"
+                                    onchange="renameCameraFromManager('${cam.id}', this.value)"
+                                    class="bg-panel border border-slate-700 focus:border-cyan-500 rounded-lg px-2.5 py-1 text-sm font-bold text-white focus:outline-none"
+                                    title="Edit Camera Name"
+                                >
+                            </div>
+                            <div class="flex items-center gap-2">
+                                ${roleBadge}
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 bg-panel/80 px-3 py-2 rounded-lg border border-slate-800/80 font-mono">
+                            <span class="truncate max-w-full">${cam.url}</span>
+                            <span class="text-slate-500">${cam.protocol} • ${cam.channel}</span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div class="flex items-center gap-2">
+                                <label class="text-[11px] text-slate-400">Role:</label>
+                                <select onchange="changeCameraRoleFromManager('${cam.id}', this.value)" class="px-2.5 py-1 rounded-lg bg-panel border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+                                    <option value="LOGIN" ${cam.role === 'LOGIN' ? 'selected' : ''}>Login Only</option>
+                                    <option value="LOGOUT" ${cam.role === 'LOGOUT' ? 'selected' : ''}>Logout Only</option>
+                                    <option value="BOTH" ${cam.role === 'BOTH' ? 'selected' : ''}>Both (Login & Logout)</option>
+                                </select>
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                <button onclick="assignSourceToSlot(1, '${cam.id}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition ${inSlot1 ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'}">
+                                    ${inSlot1 ? 'Active on Scanner 1' : 'Set as Scanner 1'}
+                                </button>
+                                <button onclick="assignSourceToSlot(2, '${cam.id}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition ${inSlot2 ? 'bg-purple-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'}">
+                                    ${inSlot2 ? 'Active on Scanner 2' : 'Set as Scanner 2'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renameCameraFromManager(camId, newName) {
+            const trimmed = newName.trim();
+            if (!trimmed) return;
+            const cam = cameras.find(c => c.id === camId);
+            if (cam) {
+                cam.name = trimmed;
+                localStorage.setItem(KEYS.CAMERAS, JSON.stringify(cameras));
+                syncScannerUI();
+                showToast(`Camera ${camId} renamed to "${trimmed}".`, 'info');
+            }
+        }
+
+        function changeCameraRoleFromManager(camId, newRole) {
+            const cam = cameras.find(c => c.id === camId);
+            if (cam) {
+                cam.role = newRole;
+                localStorage.setItem(KEYS.CAMERAS, JSON.stringify(cameras));
+                syncScannerUI();
+                renderConnectedCamerasList();
+                showToast(`Updated role for "${cam.name}".`, 'info');
+            }
+        }
+
+        // =========================================================================
+        // 10. CSV EXPORTS, RESET & TOAST HELPERS
+        // =========================================================================
+        function exportSingleWorkerCSV(specialCode) {
+            const worker = workers.find(w => w.specialCode === specialCode);
+            const records = getWorkerVaultRecords(specialCode);
+            const headers = ['Special Code', 'Worker Name', 'Department', 'Session ID', 'Login Time', 'Login Camera', 'Logout Time', 'Logout Camera', 'Logged-In Duration'];
+            const lines = [headers.join(',')];
+
+            records.forEach(r => {
+                const dur = r.logoutTime ? formatDuration(r.durationMs) : 'Active Session';
+                lines.push([
+                    specialCode,
+                    `"${worker ? worker.name : ''}"`,
+                    `"${worker ? worker.dept : ''}"`,
+                    r.sessionId,
+                    r.loginTime,
+                    `"${r.loginCamera}"`,
+                    r.logoutTime || 'STILL LOGGED IN',
+                    `"${r.logoutCamera || '-'}"`,
+                    `"${dur}"`
+                ].join(','));
+            });
+
+            triggerCSVDownload(lines.join('\n'), `vault-${specialCode}-attendance.csv`);
+            showToast(`Exported isolated attendance CSV for ${specialCode}.`, 'success');
+        }
+
+        function exportAllWorkersCSV() {
+            const headers = ['Special Code', 'Worker Name', 'Department', 'Session ID', 'Login Time', 'Login Camera', 'Logout Time', 'Logout Camera', 'Logged-In Duration'];
+            const lines = [headers.join(',')];
+
+            workers.forEach(w => {
+                const records = getWorkerVaultRecords(w.specialCode);
+                records.forEach(r => {
+                    const dur = r.logoutTime ? formatDuration(r.durationMs) : 'Active Session';
+                    lines.push([
+                        w.specialCode,
+                        `"${w.name}"`,
+                        `"${w.dept}"`,
+                        r.sessionId,
+                        r.loginTime,
+                        `"${r.loginCamera}"`,
+                        r.logoutTime || 'STILL LOGGED IN',
+                        `"${r.logoutCamera || '-'}"`,
+                        `"${dur}"`
+                    ].join(','));
+                });
+            });
+
+            triggerCSVDownload(lines.join('\n'), `visiongate-all-worker-vaults.csv`);
+            showToast('Exported consolidated CSV across all worker Special Code vaults.', 'success');
+        }
+
+        function triggerCSVDownload(csvText, filename) {
+            const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function openResetConfirmModal() {
+            document.getElementById('reset-confirm-modal').classList.remove('hidden');
+        }
+
+        function executeFullReset() {
+            // Clear all per-worker Special Code vaults
+            workers.forEach(w => localStorage.removeItem(KEYS.VAULT_PREFIX + w.specialCode));
+            localStorage.removeItem(KEYS.WORKERS);
+            localStorage.removeItem(KEYS.CAMERAS);
+            localStorage.removeItem(KEYS.SLOTS);
+            localStorage.removeItem(KEYS.OWNER_PASS);
+
+            seedDefaultData();
+            refreshAllViews();
+            document.getElementById('reset-confirm-modal').classList.add('hidden');
+            showToast('System reset to factory defaults. Owner password is now admin123.', 'info');
+        }
+
+        function refreshAllViews() {
+            syncScannerUI();
+            renderLiveSessionsTable();
+            renderWorkerVaultList();
+            renderConnectedCamerasList();
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const styles = {
+                success: 'bg-panel border-emerald-500/60 text-emerald-200',
+                error: 'bg-panel border-rose-500/60 text-rose-200',
+                warning: 'bg-panel border-amber-500/60 text-amber-200',
+                info: 'bg-panel border-cyan-500/60 text-cyan-200'
+            };
+            const icons = {
+                success: 'fa-circle-check text-emerald-400',
+                error: 'fa-circle-xmark text-rose-400',
+                warning: 'fa-triangle-exclamation text-amber-400',
+                info: 'fa-circle-info text-cyan-400'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-medium transition-all duration-300 ${styles[type] || styles.info}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-base shrink-0"></i><span class="flex-1">${message}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(8px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // =========================================================================
+        // 11. BOOTSTRAP ON WINDOW LOAD
+        // =========================================================================
+        window.onload = function () {
+            seedDefaultData();
+            startSystemClock();
+        };
+    </script>
+</body>
+</html>
